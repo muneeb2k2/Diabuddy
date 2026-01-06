@@ -1,0 +1,23 @@
+# Python - Block all virtual environments anywhere
+**/.venv/
+**/venv/
+**/env/
+**/__pycache__/
+*.pyc
+.env
+db.sqlite3
+
+# Django
+diabuddy_diary/media/
+
+# Flutter / Dart
+**/build/
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.idea/
+**/*.lock
+
+# Windows/IDE
+.vscode/
+Thumbs.db
