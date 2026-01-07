@@ -1,6 +1,7 @@
-# chat/ai.py
+# chat/temp.py
 import os
 from google import genai
+from chat.rag import create_prompt
 
 GEMINI_API_KEY = "AIzaSyBQGEtqNWD8et1togqStVRK_tr1OV_Ld-Y"
 
@@ -9,10 +10,12 @@ if not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-def get_response(prompt: str) -> str:
+def get_response(user_input: str) -> str:
+    prompt = create_prompt(user_input)  # <-- RAG happens here
     response = client.models.generate_content(
         model="gemini-2.5-flash",
         contents=prompt,
     )
-    # Adjust if the library returns content differently
     return response.text
+
+
