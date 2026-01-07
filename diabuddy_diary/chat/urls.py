@@ -16,4 +16,7 @@ urlpatterns = [
     path("user/<str:username>/diary/", views.create_or_update_diary, name="create_or_update_diary"),
     path("user/<str:username>/diary/get/", views.get_diary, name="get_diary"),
     path("user/<str:username>/", views.get_user, name="get_user"),
+    # Auth
+    path("auth/change-password/", views.change_password, name="change_password"),
+    path("auth/delete-account/", views.delete_account, name="delete_account"),
 ]

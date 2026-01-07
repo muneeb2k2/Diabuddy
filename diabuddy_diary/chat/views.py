@@ -11,10 +11,12 @@ from django.http import FileResponse, Http404
 from django.conf import settings
 import os
 import mimetypes
+import jwt
 
 from .temp import get_response
 from .models import ProfileUser
 from .models import Diary
+import re
 
 
 @csrf_exempt  # for quick testing; you can switch to proper CSRF / token auth later
@@ -204,6 +206,19 @@ def login_user(request):
     if not check_password(password, user.password):
         return JsonResponse({"error": "Invalid credentials"}, status=401)
 
+    # Generate JWT token
+    try:
+        payload = {
+            "user_id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "exp": datetime.datetime.utcnow() + datetime.timedelta(days=30),
+            "iat": datetime.datetime.utcnow(),
+        }
+        token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
+    except Exception as e:
+        return JsonResponse({"error": f"Token generation failed: {str(e)}"}, status=500)
+
     user_data = {
         "id": user.id,
         "username": user.username,
@@ -217,7 +232,7 @@ def login_user(request):
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
 
-    return JsonResponse({"user": user_data})
+    return JsonResponse({"token": token, "user": user_data})
 
 
 @csrf_exempt
@@ -236,6 +251,162 @@ def logout_user(request):
         pass
 
     return JsonResponse({"message": "Logged out"})
+
+
+@csrf_exempt
+def change_password(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Only POST is allowed"}, status=405)
+
+    # ADD THIS DEBUG LOGGING
+    print("=== CHANGE PASSWORD DEBUG ===")
+    print(f"Headers: {dict(request.META)}")
+    print(f"Authorization: {request.META.get('HTTP_AUTHORIZATION', 'MISSING')}")
+    print("============================")
+
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+    current = data.get("currentPassword")
+    new = data.get("newPassword")
+    if not current or not new:
+        return JsonResponse({"error": "Missing 'currentPassword' or 'newPassword'"}, status=400)
+
+    # Aggressive token extraction: META -> headers -> JSON body
+    token = None
+
+    # 1) Prefer the standard Django META header (most servers provide this)
+    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
+
+    # 2) Fallback to request.headers if META is empty (newer Django versions)
+    if not auth_header and hasattr(request, "headers"):
+        auth_header = request.headers.get("Authorization", "")
+
+    if auth_header:
+        parts = auth_header.split()
+        # Accept both "Bearer <token>" and bare token (some clients omit the prefix)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1]
+        elif len(parts) == 1:
+            token = parts[0]
+
+    # 3) Last resort: token provided inside JSON body (mobile clients)
+    if not token:
+        token = data.get("token") or data.get("authToken")
+
+    if not token:
+        return JsonResponse({"error": "Authentication token missing."}, status=401)
+
+    try:
+        import jwt
+    except Exception:
+        return JsonResponse({"error": "PyJWT is required on the server. Install 'PyJWT'."}, status=500)
+
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    except Exception:
+        return JsonResponse({"error": "Invalid token"}, status=401)
+
+    user_id = payload.get("user_id") or payload.get("id") or payload.get("sub")
+    if not user_id:
+        return JsonResponse({"error": "Token does not contain user identifier"}, status=401)
+
+    try:
+        user = ProfileUser.objects.get(pk=user_id)
+    except ProfileUser.DoesNotExist:
+        return JsonResponse({"error": "User not found"}, status=401)
+
+    # Verify current password
+    if not check_password(current, user.password):
+        return JsonResponse({"error": "Current password is incorrect"}, status=401)
+
+    # Validate new password strength
+    # min 8 chars, uppercase, lowercase, number, special char
+    pw_pattern = r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$'
+    if not re.match(pw_pattern, new):
+        return JsonResponse({"error": "New password does not meet complexity requirements"}, status=400)
+
+    # Ensure the new password is not the same as the current password
+    if check_password(new, user.password):
+        return JsonResponse({"error": "New password must be different from current password"}, status=400)
+
+    # All good: hash and save
+    user.password = make_password(new)
+    user.save()
+
+    return JsonResponse({"message": "Password changed successfully"})
+
+
+@csrf_exempt
+def delete_account(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Only POST is allowed"}, status=405)
+
+    # Attempt to parse body early (used for token fallback and optional password)
+    try:
+        body = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        body = {}
+
+    # 1) Look in META first
+    auth_header = request.META.get("HTTP_AUTHORIZATION", "")
+
+    # 2) Fallback to request.headers
+    if not auth_header and hasattr(request, "headers"):
+        auth_header = request.headers.get("Authorization", "")
+
+    token = None
+    if auth_header:
+        parts = auth_header.split()
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1]
+        elif len(parts) == 1:
+            token = parts[0]
+
+    # 3) Fallback to JSON body
+    if not token:
+        token = body.get("token") or body.get("authToken")
+
+    if not token:
+        return JsonResponse({"error": "Authentication token missing"}, status=401)
+
+    # Decode token
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        return JsonResponse({"error": "Token has expired"}, status=401)
+    except jwt.InvalidTokenError:
+        return JsonResponse({"error": "Invalid token"}, status=401)
+    except Exception as e:
+        return JsonResponse({"error": f"Token validation failed: {str(e)}"}, status=401)
+
+    user_id = payload.get("user_id") or payload.get("id") or payload.get("sub")
+    if not user_id:
+        return JsonResponse({"error": "Token does not contain user identifier"}, status=401)
+
+    try:
+        user = ProfileUser.objects.get(pk=user_id)
+    except ProfileUser.DoesNotExist:
+        return JsonResponse({"error": "User not found"}, status=404)
+
+    # Optional password confirmation
+    password = body.get("password")
+    if password:
+        if not check_password(password, user.password):
+            return JsonResponse({"error": "Incorrect password"}, status=401)
+
+    username = user.username
+
+    try:
+        user.delete()
+        return JsonResponse({
+            "message": f"Account '{username}' has been permanently deleted",
+            "success": True,
+        })
+    except Exception as e:
+        return JsonResponse({"error": f"Failed to delete account: {str(e)}"}, status=500)
 
 
 @csrf_exempt
