@@ -13,4 +13,10 @@ class ApiConstants {
   
   // Chat endpoint
   static String chat() => '${baseUrl}chat/';
+    static String getMetrics(String username) => '${baseUrl}user/$username/metrics/';
+  static String changePassword() => '${baseUrl}auth/change-password/';
+  static String deleteAccount() => '${baseUrl}auth/delete-account/';
+  static String sendForgotPasswordOTP() => '${baseUrl}auth/forgot-password/send-otp/';
+  static String verifyForgotPasswordOTP() => '${baseUrl}auth/forgot-password/verify-otp/';
+  static String resetPasswordWithOTP() => '${baseUrl}auth/forgot-password/reset/';
 }

@@ -1,14 +1,13 @@
-import 'package:diabuddydiaryapp/View/LoginScreen.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-
+import '../controller/AuthController.dart';
 import '../const/AppColors.dart';
+import 'LoginScreen.dart';
 import 'ChangePasswordScreen.dart';
 import 'HelpSupportScreen.dart';
 import 'PrivacyPolicyScreen.dart';
 import 'TermsConditionsScreen.dart';
 import 'UserProfileScreen.dart';
-import '../controller/AuthController.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -510,8 +509,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             TextButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.of(context).pop();
+                await _auth.logout();
                 Get.offAll(()=> LoginScreen(),
                     transition: Transition.fade
                 );
@@ -533,89 +533,288 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showDeleteAccountDialog(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final scaleFactor = screenWidth / 375;
+    final TextEditingController passwordController = TextEditingController();
+    bool isDeleting = false;
+    bool obscurePassword = true;
 
     showDialog(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          // Responsive dialog padding
-          contentPadding: EdgeInsets.all(screenWidth * 0.05),
-          titlePadding: EdgeInsets.fromLTRB(
-            screenWidth * 0.05,
-            screenWidth * 0.05,
-            screenWidth * 0.05,
-            0,
-          ),
-          title: Row(
-            children: [
-              Icon(
-                Icons.warning_rounded,
-                color: AppColors.error,
-                // Responsive warning icon size
-                size: (28 * scaleFactor).clamp(24.0, 32.0),
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
               ),
-              SizedBox(width: screenWidth * 0.02),
-              Text(
-                'Delete Account',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.error,
-                  // Responsive dialog title font size
-                  fontSize: (18 * scaleFactor).clamp(16.0, 20.0),
+              title: Row(
+                children: [
+                  Icon(
+                    Icons.warning_rounded,
+                    color: AppColors.error,
+                    size: 28,
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Delete Account',
+                      style: TextStyle(
+                        color: AppColors.error,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Are you sure you want to delete your account?',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.darkGrey,
+                      ),
+                    ),
+                    SizedBox(height: 12),
+                    Container(
+                      padding: EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.error.withOpacity(0.3),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'This action will:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.error,
+                              fontSize: 14,
+                            ),
+                          ),
+                          SizedBox(height: 8),
+                          _buildWarningItem('Permanently delete all your data'),
+                          _buildWarningItem('Remove your health records'),
+                          _buildWarningItem('Delete your diary entries'),
+                          _buildWarningItem('Cannot be undone'),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: 16),
+                    Text(
+                      'Enter your password to confirm:',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.darkGrey,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+                    TextField(
+                      controller: passwordController,
+                      obscureText: obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        hintText: 'Enter your password',
+                        prefixIcon: Icon(Icons.lock_outline, color: AppColors.error),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                            color: AppColors.mediumGrey,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              obscurePassword = !obscurePassword;
+                            });
+                          },
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: AppColors.error),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: AppColors.error, width: 2),
+                        ),
+                        filled: true,
+                        fillColor: AppColors.white,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          content: Text(
-            'This action is permanent and cannot be undone. All your data will be deleted.',
-            style: TextStyle(
-              color: AppColors.darkGrey,
-              // Responsive dialog content font size
-              fontSize: (14 * scaleFactor).clamp(12.0, 16.0),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: Text(
-                'Cancel',
-                style: TextStyle(
-                  color: AppColors.mediumGrey,
-                  fontWeight: FontWeight.w600,
-                  // Responsive button text font size
-                  fontSize: (16 * scaleFactor).clamp(14.0, 18.0),
+              actions: [
+                TextButton(
+                  onPressed: isDeleting
+                      ? null
+                      : () {
+                          passwordController.dispose();
+                          Navigator.of(dialogContext).pop();
+                        },
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(
+                      color: AppColors.mediumGrey,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                Get.offAll(()=> LoginScreen(),
-                    transition: Transition.fade
-                );
-              },
-              child: Text(
-                'Delete',
-                style: TextStyle(
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w600,
-                  // Responsive button text font size
-                  fontSize: (16 * scaleFactor).clamp(14.0, 18.0),
+                ElevatedButton(
+                  onPressed: isDeleting
+                      ? null
+                      : () async {
+                          final password = passwordController.text.trim();
+
+                          if (password.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Please enter your password'),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                            return;
+                          }
+
+                          setState(() {
+                            isDeleting = true;
+                          });
+
+                          try {
+                            final auth = Get.find<AuthController>();
+                            final success = await auth.deleteAccount(password: password);
+
+                            if (success) {
+                              passwordController.dispose();
+                              Navigator.of(dialogContext).pop();
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Row(
+                                    children: [
+                                      Icon(Icons.check_circle, color: AppColors.white),
+                                      SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          'Account deleted successfully',
+                                          style: TextStyle(fontWeight: FontWeight.w500),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  backgroundColor: AppColors.success,
+                                  duration: Duration(seconds: 3),
+                                ),
+                              );
+
+                              Future.delayed(Duration(milliseconds: 500), () {
+                                Get.offAll(() => LoginScreen(), transition: Transition.fade);
+                              });
+                            } else {
+                              setState(() {
+                                isDeleting = false;
+                              });
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Row(
+                                    children: [
+                                      Icon(Icons.error_outline, color: AppColors.white),
+                                      SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          'Failed to delete account. Please check your password.',
+                                          style: TextStyle(fontWeight: FontWeight.w500),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                  duration: Duration(seconds: 3),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setState(() {
+                              isDeleting = false;
+                            });
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Error: ${e.toString()}'),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: AppColors.white,
+                    padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: isDeleting
+                      ? SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(AppColors.white),
+                          ),
+                        )
+                      : Text(
+                          'Delete Forever',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
   }
+
+// Helper widget for warning items
+Widget _buildWarningItem(String text) {
+  return Padding(
+    padding: EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.close_rounded,
+          size: 16,
+          color: AppColors.error,
+        ),
+        SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.darkGrey,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
 }
 
 // Toggle Item Model

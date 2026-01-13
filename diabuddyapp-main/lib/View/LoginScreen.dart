@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'dart:convert';
+import 'dart:math' show min;
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import '../controller/AuthController.dart';
@@ -61,75 +62,70 @@ class _LoginScreenState extends State<LoginScreen> {
           if (body is Map && body['user'] is Map) {
             final user = Map<String, dynamic>.from(body['user']);
 
-            // Save user to AuthController so other screens can display name/email
+            // DEBUG: Print what we received and extract token from body
             try {
-              final auth = Get.find<AuthController>();
-              auth.setUserFromMap(user);
-            } catch (_) {}
-
-            // Capture session cookie or token from response headers or body
-            try {
-              final auth = Get.find<AuthController>();
-              // Prefer Set-Cookie header
-              final setCookie = response.headers['set-cookie'];
-              if (setCookie != null && setCookie.trim().isNotEmpty) {
-                auth.sessionCookie.value = setCookie;
-                // ignore: avoid_print
-                print('Login: captured Set-Cookie -> $setCookie');
+              // body is already decoded above
+              print('=== LOGIN RESPONSE DEBUG ===');
+              print('Response body: $bodyText');
+              try {
+                print('Body keys: ${body.keys.join(", ")}');
+              } catch (_) {}
+              if (body.containsKey('token')) {
+                final tokenPreview = body['token']?.toString() ?? '';
+                print('Token received: ${tokenPreview.substring(0, min(30, tokenPreview.length))}...');
+                print('Token length: ${tokenPreview.length}');
               } else {
-                // Fallback: check common token keys in JSON body
-                final tokenKeys = ['token', 'access', 'auth_token', 'session', 'jwt'];
-                String? found;
-                for (final k in tokenKeys) {
-                  if (body[k] != null) {
-                    found = body[k].toString();
-                    break;
-                  }
-                  // also check nested 'auth' or 'data'
-                  if (body['auth'] is Map && body['auth'][k] != null) {
-                    found = body['auth'][k].toString();
-                    break;
-                  }
-                  if (body['data'] is Map && body['data'][k] != null) {
-                    found = body['data'][k].toString();
-                    break;
-                  }
-                }
-                if (found != null && found.trim().isNotEmpty) {
-                  // If it's likely a bearer token, store as-is or prefix with Bearer
-                  if (found.startsWith('Bearer ')) {
-                    auth.sessionCookie.value = found;
-                  } else if (found.contains('.') || found.length > 40) {
-                    auth.sessionCookie.value = 'Bearer $found';
-                  } else {
-                    // otherwise store raw value; later requests will try to treat it as cookie or token
-                    auth.sessionCookie.value = found;
-                  }
-                  // ignore: avoid_print
-                  print('Login: captured token -> ${auth.sessionCookie.value}');
-                }
+                print('WARNING: No token in response!');
               }
-            } catch (_) {}
+              print('===========================');
 
-            // Persist session (user + cookie) for short-lived session window
-            try {
-              final auth = Get.find<AuthController>();
-              // Save user map and cookie to shared preferences so a refresh can restore
-              auth.saveSession(user, cookie: auth.sessionCookie.value.trim().isNotEmpty ? auth.sessionCookie.value : null);
-            } catch (_) {}
+              if (body['user'] is Map) {
+                final userMap = Map<String, dynamic>.from(body['user']);
 
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Login successful!'),
-                backgroundColor: AppColors.success,
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
+                // Save user to AuthController and persist session using token from body
+                try {
+                  final auth = Get.find<AuthController>();
+                  auth.setUserFromMap(userMap);
 
-            Get.offAll(() => const BottomNavBarNavigation(),
-                transition: Transition.rightToLeftWithFade,
-                duration: const Duration(milliseconds: 500));
-            return;
+                  // CRITICAL: Extract token from body (not headers)
+                  String? token = body['token']?.toString();
+
+                  if (token != null && token.trim().isNotEmpty) {
+                    print('Login: Token extracted successfully, length: ${token.length}');
+                    await auth.saveSession(userMap, cookie: token);
+                    print('Login: Session saved with token');
+                  } else {
+                    print('Login ERROR: Token is null or empty!');
+                    throw Exception('No token received from server');
+                  }
+                } catch (e) {
+                  print('Login ERROR: $e');
+                  setState(() => _isLoading = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Login failed: ${e.toString()}'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                  return;
+                }
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: const Text('Login successful!'),
+                    backgroundColor: AppColors.success,
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+
+                Get.offAll(() => const BottomNavBarNavigation(),
+                    transition: Transition.rightToLeftWithFade,
+                    duration: const Duration(milliseconds: 500));
+                return;
+              }
+            } catch (e) {
+              print('Login parsing error: $e');
+            }
           }
 
           // If body doesn't contain expected user object, treat as failure

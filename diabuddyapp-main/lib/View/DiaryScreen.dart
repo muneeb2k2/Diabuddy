@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../const/AppColors.dart';
 import '../controller/AuthController.dart';
+import '../controller/DiaryController.dart';
 
 class DiaryScreen extends StatefulWidget {
   const DiaryScreen({super.key});
@@ -28,6 +29,12 @@ class _DiaryScreenState extends State<DiaryScreen> {
   void initState() {
     super.initState();
     _fetchDiaryEntries();
+    try {
+      final dc = Get.put(DiaryController());
+      ever(dc.refreshCounter, (_) {
+        _fetchDiaryEntries();
+      });
+    } catch (_) {}
   }
 
   Future<void> _fetchDiaryEntries() async {
@@ -48,18 +55,18 @@ class _DiaryScreenState extends State<DiaryScreen> {
         return;
       }
 
-      String host = 'http://127.0.0.1:8000';
+      // Try multiple host candidates and print which is used
+      final candidates = <String>['http://127.0.0.1:8000'];
       if (!kIsWeb) {
         try {
-          if (Platform.isAndroid) host = 'http://10.0.2.2:8000';
+          if (Platform.isAndroid) candidates.insert(0, 'http://10.0.2.2:8000');
         } catch (_) {}
       }
+      // Add manual LAN IP candidate if needed (replace with your PC IP)
+      // candidates.add('http://192.168.1.42:8000');
 
-      final uri = Uri.parse('$host/api/user/$username/diary/get/');
-      try {
-        // ignore: avoid_print
-        print('Fetching diary: GET $uri');
-      } catch (_) {}
+      Uri? successfulUri;
+      http.Response? resp;
 
       // include session cookie or token if present
       final headers = <String, String>{};
@@ -77,11 +84,45 @@ class _DiaryScreenState extends State<DiaryScreen> {
           }
         }
       } catch (_) {}
+      final offsetStr = DateTime.now().timeZoneOffset.inMinutes.toString();
+      try {
+        if (!kIsWeb) headers['X-TZ-Offset-Minutes'] = offsetStr;
+      } catch (_) {}
 
-      final resp = await http.get(uri, headers: headers);
+      for (final base in candidates) {
+        final tryUri = kIsWeb
+            ? Uri.parse('$base/api/user/$username/diary/get/?tz_offset=$offsetStr')
+            : Uri.parse('$base/api/user/$username/diary/get/');
+        try {
+          // ignore: avoid_print
+          print('Trying $tryUri');
+        } catch (_) {}
+        try {
+          resp = await http.get(tryUri, headers: headers).timeout(const Duration(seconds: 10));
+          try {
+            // ignore: avoid_print
+            print('Got ${resp.statusCode} from $tryUri');
+          } catch (_) {}
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            successfulUri = tryUri;
+            break;
+          }
+        } catch (e) {
+          try {
+            // ignore: avoid_print
+            print('Request to $tryUri failed: $e');
+          } catch (_) {}
+          // try next candidate
+        }
+      }
+
+      if (resp == null) {
+        throw Exception('All host candidates failed');
+      }
+
       try {
         // ignore: avoid_print
-        print('Diary response: ${resp.statusCode} ${resp.body}');
+        print('Diary response: ${resp.statusCode} ${resp.body} (from ${successfulUri ?? 'unknown'})');
       } catch (_) {}
 
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -113,15 +154,23 @@ class _DiaryScreenState extends State<DiaryScreen> {
         for (final it in items) {
           if (it is! Map) continue;
           final map = Map<String, dynamic>.from(it);
-          // Parse date - accept 'date' or 'timestamp'
+          // Prefer server-provided client-local timestamps if present
+          String? localTs = map['created_at_local']?.toString()
+                           ?? map['updated_at_local']?.toString()
+                           ?? map['created_at']?.toString()
+                           ?? map['updated_at']?.toString()
+                           ?? map['date']?.toString();
+
           DateTime date = DateTime.now();
-          if (map['date'] != null) {
+          if (localTs != null && localTs.isNotEmpty) {
             try {
-              date = DateTime.parse(map['date'].toString());
+              date = DateTime.parse(localTs);
             } catch (_) {
-              // try parsing timestamp
+              // fallback to numeric timestamp parsing
               try {
-                date = DateTime.fromMillisecondsSinceEpoch(int.parse(map['date'].toString()));
+                final n = int.parse(localTs);
+                final ms = (n < 10000000000) ? n * 1000 : n;
+                date = DateTime.fromMillisecondsSinceEpoch(ms);
               } catch (_) {}
             }
           }

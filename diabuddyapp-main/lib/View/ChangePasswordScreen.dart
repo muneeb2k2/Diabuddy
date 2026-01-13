@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:get/get_core/src/get_main.dart';
-import 'package:get/get_navigation/src/extension_navigation.dart';
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import '../controller/AuthController.dart';
+import '../const/api_constants.dart';
 import '../const/AppColors.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'ForgotInChangePassword.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -75,7 +79,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       } else if (criteriaCount <= 4) {
         strength = 0.8;
         strengthText = 'Strong';
-        strengthColor = AppColors.success;
+        strengthColor = const Color.fromARGB(255, 6, 15, 9);
       } else {
         strength = 1.0;
         strengthText = 'Very Strong';
@@ -98,21 +102,64 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
+      final auth = Get.find<AuthController>();
+      
+      // FIXED: Ensure session is loaded before checking token
+      await auth.init();
+      
+      final rawToken = auth.sessionCookie.value;
+      final cleanToken = rawToken.replaceAll(RegExp(r'[\n\r\t]'), '').trim();
 
-      // In a real app, this would call your authentication API
-      final passwordData = {
+      if (cleanToken.isEmpty) {
+        setState(() => _isLoading = false);
+        
+        // Check if user data exists but token is missing
+        if (auth.username.value.isNotEmpty) {
+          _showErrorSnackBar('Session token missing. Please try logging in again.');
+        } else {
+          _showErrorSnackBar('Your session has expired. Please log in again.');
+        }
+        
+        // Navigate to login after a delay
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) {
+            auth.logout(); // This will clear session and navigate to login
+          }
+        });
+        return;
+      }
+
+      final Map<String, String> headers = {
+        'Content-Type': 'application/json',
+        'Authorization': cleanToken.startsWith('Bearer ') ? cleanToken : 'Bearer $cleanToken',
+      };
+
+      try {
+        print('ChangePassword: Sending Token -> ${headers['Authorization']?.substring(0, 20)}...');
+      } catch (_) {}
+
+      final url = Uri.parse(ApiConstants.changePassword());
+      final Map<String, dynamic> bodyMap = {
         'currentPassword': currentPasswordController.text,
         'newPassword': newPasswordController.text,
       };
+      
+      // Add token to body as fallback
+      if (cleanToken.isNotEmpty && !cleanToken.contains('=')) {
+        var tokenForBody = cleanToken.startsWith('Bearer ') 
+            ? cleanToken.replaceFirst(RegExp(r'^Bearer\s+'), '') 
+            : cleanToken;
+        bodyMap['token'] = tokenForBody;
+      }
+      
+      final body = jsonEncode(bodyMap);
 
-      print('Changing password: ${passwordData.keys}');
+      final response = await http.post(url, headers: headers, body: body)
+          .timeout(const Duration(seconds: 10));
 
-      if (mounted) {
-        setState(() => _isLoading = false);
+      setState(() => _isLoading = false);
 
-        // Show success message
+      if (response.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Row(
@@ -132,16 +179,49 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             duration: Duration(seconds: 3),
           ),
         );
-
-        // Navigate back after a short delay
         Future.delayed(const Duration(milliseconds: 500), () {
-          if (mounted) {
-            Navigator.pop(context);
-          }
+          if (mounted) Navigator.pop(context);
         });
+        return;
       }
+
+      // Handle error responses
+      String message = 'Failed to change password';
+      try {
+        final Map<String, dynamic> bodyJson = jsonDecode(response.body);
+        if (bodyJson.containsKey('error')) {
+          message = bodyJson['error'].toString();
+        } else if (bodyJson.containsKey('detail')) {
+          message = bodyJson['detail'].toString();
+        } else if (bodyJson.containsKey('message')) {
+          message = bodyJson['message'].toString();
+        }
+      } catch (_) {}
+
+      if (response.statusCode == 401) {
+        // Only force logout for 401 if the response indicates an auth/token problem
+        final lower = message.toLowerCase();
+        final authErrorKeywords = ['expired', 'token', 'authorization', 'credentials', 'invalid', 'login', 'unauth'];
+        final shouldLogout = authErrorKeywords.any((k) => lower.contains(k));
+
+        if (shouldLogout) {
+          message = message.isNotEmpty ? message : 'Unauthorized. Please login again.';
+          Future.delayed(const Duration(seconds: 2), () {
+            if (mounted) {
+              auth.logout();
+            }
+          });
+        } else {
+          // It's likely a domain-specific error (e.g., incorrect current password).
+          // Do not logout; just show the message to the user.
+          // Keep the message as-is.
+        }
+      }
+
+      _showErrorSnackBar(message);
     } catch (e) {
       setState(() => _isLoading = false);
+      print('Change password error: $e');
       _showErrorSnackBar('Failed to change password. Please try again.');
     }
   }
@@ -200,6 +280,13 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           ),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Auth debug',
+            icon: Icon(Icons.bug_report_outlined, color: AppColors.white, size: screenWidth * 0.06),
+            onPressed: _showAuthDebugDialog,
+          ),
+        ],
         title: Text(
           'Change Password',
           style: TextStyle(
@@ -285,6 +372,125 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showAuthDebugDialog() async {
+    final auth = Get.find<AuthController>();
+    final raw = auth.sessionCookie.value;
+    final masked = raw.isEmpty ? '<empty>' : (raw.length <= 8 ? '${raw[0]}***' : '${raw.substring(0,4)}...${raw.substring(raw.length-4)}');
+
+    // Read persisted prefs for deeper debugging
+    String persistedToken = '<none>';
+    bool loggedOutFlag = false;
+    int loginTs = 0;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      persistedToken = prefs.getString('diary_session_cookie') ?? '<none>';
+      loggedOutFlag = prefs.getBool('diary_logged_out') ?? false;
+      loginTs = prefs.getInt('diary_login_time') ?? 0;
+      // ignore: avoid_print
+      print('Auth Debug -> in-memory token: $raw');
+      // ignore: avoid_print
+      print('Auth Debug -> persisted token: $persistedToken');
+      // ignore: avoid_print
+      print('Auth Debug -> logged_out flag: $loggedOutFlag, loginTs: $loginTs');
+    } catch (e) {
+      // ignore: avoid_print
+      print('Auth Debug read prefs error: $e');
+    }
+
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Auth Debug'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Stored sessionCookie (masked):'),
+            const SizedBox(height: 8),
+            SelectableText(masked),
+            const SizedBox(height: 12),
+            Text('Persisted sessionCookie (masked):'),
+            const SizedBox(height: 8),
+            SelectableText(persistedToken == '<none>' ? persistedToken : (persistedToken.length <= 8 ? '${persistedToken[0]}***' : '${persistedToken.substring(0,4)}...${persistedToken.substring(persistedToken.length-4)}')),
+            const SizedBox(height: 12),
+            Text('Logged out flag: $loggedOutFlag'),
+            const SizedBox(height: 4),
+            Text('Login timestamp: ${loginTs == 0 ? '<none>' : DateTime.fromMillisecondsSinceEpoch(loginTs).toIso8601String()}'),
+            const SizedBox(height: 12),
+            Text('You can run a quick auth test against the change-password endpoint.'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              await _testAuthHeader();
+            },
+            child: const Text('Run Test'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _testAuthHeader() async {
+    final auth = Get.find<AuthController>();
+    final rawToken = auth.sessionCookie.value;
+    final cleanToken = rawToken.replaceAll(RegExp(r'[\n\r\t]'), '').trim();
+
+    if (cleanToken.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No token stored')));
+      return;
+    }
+
+    Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Authorization': cleanToken.startsWith('Bearer ') ? cleanToken : 'Bearer $cleanToken',
+    };
+
+    try {
+      // ignore: avoid_print
+      print('Auth test -> Authorization: ${headers['Authorization']}');
+    } catch (_) {}
+
+    final url = Uri.parse(ApiConstants.changePassword());
+    final body = jsonEncode({'currentPassword': 'x', 'newPassword': 'Xx@123456'});
+
+    try {
+      // ignore: avoid_print
+      print('Auth test -> headers: ${headers.toString()}');
+      final resp = await http.post(url, headers: headers, body: body).timeout(const Duration(seconds: 8));
+      // ignore: avoid_print
+      print('Auth test response: status=${resp.statusCode}, body=${resp.body}');
+      if (resp.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Auth test succeeded (200)')));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Auth test failed: ${resp.statusCode}')));
+      }
+    } catch (e) {
+      // ignore: avoid_print
+      print('Auth test error: $e');
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Auth test error (see console)')));
+    }
+  }
+
+  Future<void> _debugTokenState() async {
+    final auth = Get.find<AuthController>();
+    final prefs = await SharedPreferences.getInstance();
+    
+    print('=== TOKEN DEBUG ===');
+    print('In-memory token: ${auth.sessionCookie.value.isEmpty ? "EMPTY" : "EXISTS (${auth.sessionCookie.value.length} chars)"}');
+    print('Persisted token: ${prefs.getString('diary_session_cookie') ?? "NONE"}');
+    print('Username: ${auth.username.value}');
+    print('Login timestamp: ${prefs.getInt('diary_login_time')}');
+    print('Logged out flag: ${prefs.getBool('diary_logged_out')}');
+    print('==================');
   }
 
   Widget _buildHeaderIcon(double screenWidth, double screenHeight) {
@@ -500,7 +706,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     final hasLowercase = password.contains(RegExp(r'[a-z]'));
     final hasDigits = password.contains(RegExp(r'[0-9]'));
     final hasSpecialChar = password.contains(RegExp(r'[!@#$%^&*(),.?":{}|<>]'));
-
     return Container(
       padding: EdgeInsets.all(screenWidth * 0.04),
       decoration: BoxDecoration(

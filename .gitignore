@@ -21,3 +21,16 @@ diabuddy_diary/media/
 # Windows/IDE
 .vscode/
 Thumbs.db
+
+# ML / Vector files
+*.npy
+.vector_checkpoint/
+
+
+# Tests & secrets
+test_*.py
+*_key.py
+
+# Flutter
+.dart_tool/
+build/

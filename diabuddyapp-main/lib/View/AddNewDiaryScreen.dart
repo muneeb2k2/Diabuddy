@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../const/AppColors.dart';
 import '../controller/AuthController.dart';
+import '../controller/DiaryController.dart';
 
 class AddNewDiaryScreen extends StatefulWidget {
   const AddNewDiaryScreen({super.key});
@@ -82,6 +83,10 @@ class _AddNewDiaryScreenState extends State<AddNewDiaryScreen> {
     final Map<String, dynamic> body = {};
     // date must always be sent in YYYY-MM-DD
     body['date'] = DateTime.now().toIso8601String().split('T').first;
+    // include client timezone offset (minutes) so server can return local timestamps
+    try {
+      body['tz_offset'] = DateTime.now().timeZoneOffset.inMinutes;
+    } catch (_) {}
 
     dynamic tryParseNumber(String? s) {
       if (s == null) return null;
@@ -169,7 +174,7 @@ class _AddNewDiaryScreenState extends State<AddNewDiaryScreen> {
       } catch (_) {}
 
       // Prepare headers and include session cookie or token if present
-      final headers = <String, String>{'Content-Type': 'application/json'};
+      final headers = <String, String>{'Content-Type': 'application/json', 'Accept': 'application/json'};
       try {
         final s = auth.sessionCookie.value.trim();
         if (s.isNotEmpty) {
@@ -183,6 +188,9 @@ class _AddNewDiaryScreenState extends State<AddNewDiaryScreen> {
             headers['Cookie'] = s;
           }
         }
+      } catch (_) {}
+      try {
+        if (!kIsWeb) headers['X-TZ-Offset-Minutes'] = DateTime.now().timeZoneOffset.inMinutes.toString();
       } catch (_) {}
 
       final resp = await http.post(
@@ -211,6 +219,29 @@ class _AddNewDiaryScreenState extends State<AddNewDiaryScreen> {
           _clearAllFields();
           expandedCategory = null;
         });
+        try {
+          final parsed = jsonDecode(resp.body);
+          try {
+            final dc = Get.find<DiaryController>();
+            if (parsed is Map && parsed['diaries'] is List) {
+              try {
+                (dc as dynamic).setFromServer(List<Map<String, dynamic>>.from(parsed['diaries']));
+              } catch (_) {
+                dc.triggerRefresh();
+              }
+            } else {
+              dc.triggerRefresh();
+            }
+          } catch (e) {
+            try {
+              Get.put(DiaryController()).triggerRefresh();
+            } catch (_) {}
+          }
+        } catch (_) {
+          try {
+            Get.find<DiaryController>().triggerRefresh();
+          } catch (_) {}
+        }
       } else {
         String message = 'Failed to save entry (${resp.statusCode})';
         try {

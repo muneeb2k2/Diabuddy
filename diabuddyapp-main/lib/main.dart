@@ -23,6 +23,8 @@ Future<void> main() async {
   // Initialize AuthController so it's available app-wide and await restore
   final auth = Get.put(AuthController());
   await auth.init();
+  print('main: AuthController initialized');
+  print('main: User logged in: ${auth.isLoggedIn}');
 
   runApp(const MyApp());
 }
@@ -51,8 +53,8 @@ class MyApp extends StatelessWidget {
         GetPage(name: '/', page: () => const LoginScreen()),
         GetPage(name: '/BottomNavBarNavigation', page: () => const BottomNavBarNavigation()),
       ],
-      // Show Login or Home depending on whether a short-lived session was restored
-      home: Obx(() => auth.username.value.isNotEmpty ? const BottomNavBarNavigation() : const LoginScreen()),
+      // Show Login or Home depending on whether a session was restored
+      home: Obx(() => auth.isLoggedIn ? const BottomNavBarNavigation() : const LoginScreen()),
     );
   }
 }

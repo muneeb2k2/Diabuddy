@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 
 import '../const/AppColors.dart';
 import '../controller/AuthController.dart';
+import '../controller/HomeController.dart';
+import '../Widgets/HomeWidgets.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -12,22 +14,21 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late HomeController homeController;
+
+  @override
+  void initState() {
+    super.initState();
+    homeController = Get.put(HomeController());
+  }
+
   @override
   Widget build(BuildContext context) {
-    // 🎯 Get screen dimensions for responsive design
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    // 📱 Determine device type
-    final bool isTablet = screenWidth > 600;
-    final bool isLargeTablet = screenWidth > 900;
-
-    // 📐 Calculate responsive values
     final horizontalPadding = (screenWidth * 0.05).clamp(16.0, 32.0);
     final verticalSpacing = (screenHeight * 0.025).clamp(16.0, 24.0);
-
-    // Grid crossAxisCount - more columns on larger screens
-    final gridCrossAxisCount = isLargeTablet ? 4 : (isTablet ? 3 : 2);
 
     return Scaffold(
       backgroundColor: AppColors.lightGrey,
@@ -38,96 +39,121 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               // Header with Gradient Background
               _buildHeader(screenWidth, screenHeight),
+              SizedBox(height: verticalSpacing),
+
+              // Filters are now accessible via the filter button in the Health Overview header
 
               Padding(
-                padding: EdgeInsets.all(horizontalPadding),
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Today's Summary Card
-                    _buildTodaySummaryCard(screenWidth, screenHeight),
-                    SizedBox(height: verticalSpacing),
-
-                    // Latest Entry Preview
-                    _buildLatestEntryCard(screenWidth, screenHeight),
-                    SizedBox(height: verticalSpacing),
-
-                    // Health Overview Section with Charts
-                    Text(
-                      'Health Overview',
-                      style: TextStyle(
-                        fontSize: (screenWidth * 0.045).clamp(16.0, 22.0),
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.darkGrey,
-                      ),
-                    ),
-                    SizedBox(height: screenHeight * 0.015),
-
-                    // Grid of Mini Cards with Charts - Responsive columns
-                    GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: gridCrossAxisCount,
-                      mainAxisSpacing: screenWidth * 0.03,
-                      crossAxisSpacing: screenWidth * 0.03,
-                      childAspectRatio: isTablet ? 1.0 : 1.1,
+                    // Health Overview Section Header with filter button
+                    Row(
                       children: [
-                        _buildMiniCard(
-                          'Blood Glucose',
-                          '120 mg/dL',
-                          Icons.water_drop_rounded,
-                          AppColors.warning,
-                          0.7,
-                          screenWidth,
-                          screenHeight,
+                        Expanded(
+                          child: Text(
+                            'Health Overview',
+                            style: TextStyle(
+                              fontSize: (screenWidth * 0.05).clamp(18.0, 24.0),
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.darkGrey,
+                            ),
+                          ),
                         ),
-                        _buildMiniCard(
-                          'Blood Pressure',
-                          '120/80',
-                          Icons.favorite_rounded,
-                          AppColors.error,
-                          0.6,
-                          screenWidth,
-                          screenHeight,
-                        ),
-                        _buildMiniCard(
-                          'Exercise',
-                          '45 min',
-                          Icons.fitness_center_rounded,
-                          const Color(0xFF8B5CF6),
-                          0.5,
-                          screenWidth,
-                          screenHeight,
-                        ),
-                        _buildMiniCard(
-                          'Steps',
-                          '8,432',
-                          Icons.directions_walk_rounded,
-                          AppColors.primarySkyBlue,
-                          0.84,
-                          screenWidth,
-                          screenHeight,
-                        ),
-                        _buildMiniCard(
-                          'Diet',
-                          '1,850 kcal',
-                          Icons.restaurant_rounded,
-                          AppColors.warning,
-                          0.75,
-                          screenWidth,
-                          screenHeight,
-                        ),
-                        _buildMiniCard(
-                          'Weight',
-                          '72.5 kg',
-                          Icons.scale_rounded,
-                          const Color(0xFF06B6D4),
-                          0.65,
-                          screenWidth,
-                          screenHeight,
+                        IconButton(
+                          onPressed: () => _showFilterModal(screenWidth, screenHeight),
+                          icon: Icon(Icons.filter_list, color: AppColors.primaryNavy),
                         ),
                       ],
                     ),
+                    SizedBox(height: screenHeight * 0.015),
+
+                    // Dynamic Health Charts based on visibility
+                    Obx(() {
+                      return Column(
+                        children: [
+                          // Blood Glucose Chart
+                          if (homeController.visibleMetrics['Blood Glucose'] ?? false)
+                            HomeWidgets.buildHealthChartCard(
+                              'Blood Glucose',
+                              '${homeController.getLatestValue('Blood Glucose')?.toStringAsFixed(1) ?? 'N/A'} mg/dL',
+                              Icons.water_drop_rounded,
+                              AppColors.warning,
+                              homeController.bloodGlucoseData.value,
+                              homeController.getReferenceRange('Blood Glucose'),
+                              homeController,
+                              screenWidth,
+                              screenHeight,
+                            ),
+
+                          // Blood Pressure Chart (with both systolic and diastolic)
+                          if (homeController.visibleMetrics['Blood Pressure'] ?? false)
+                            HomeWidgets.buildHealthChartCard(
+                              'Blood Pressure',
+                              '${homeController.getLatestValue('Blood Pressure')?.toStringAsFixed(0) ?? 'N/A'}/${homeController.getLatestValue('Blood Pressure Diastolic')?.toStringAsFixed(0) ?? 'N/A'} mmHg',
+                              Icons.favorite_rounded,
+                              AppColors.error,
+                              homeController.bloodPressureSystolicData.value,
+                              homeController.getReferenceRange('Blood Pressure'),
+                              homeController,
+                              screenWidth,
+                              screenHeight,
+                              secondaryData: homeController.bloodPressureDiastolicData.value,  // Pass diastolic data
+                            ),
+
+                          // Heart Rate Chart
+                          if (homeController.visibleMetrics['Heart Rate'] ?? false)
+                            HomeWidgets.buildHealthChartCard(
+                              'Heart Rate',
+                              '${homeController.getLatestValue('Heart Rate')?.toStringAsFixed(0) ?? 'N/A'} bpm',
+                              Icons.monitor_heart_rounded,
+                              const Color(0xFFEC4899),
+                              homeController.heartRateData.value,
+                              homeController.getReferenceRange('Heart Rate'),
+                              homeController,
+                              screenWidth,
+                              screenHeight,
+                            ),
+
+                          // Steps Chart
+                          if (homeController.visibleMetrics['Steps'] ?? false)
+                            HomeWidgets.buildHealthChartCard(
+                              'Steps',
+                              '${homeController.getLatestValue('Steps')?.toStringAsFixed(0) ?? 'N/A'} steps',
+                              Icons.directions_walk_rounded,
+                              AppColors.primarySkyBlue,
+                              homeController.stepsData.value,
+                              homeController.getReferenceRange('Steps'),
+                              homeController,
+                              screenWidth,
+                              screenHeight,
+                            ),
+
+                          // Exercise Chart
+                          if (homeController.visibleMetrics['Exercise'] ?? false)
+                            HomeWidgets.buildHealthChartCard(
+                              'Exercise',
+                              '${homeController.getLatestValue('Exercise')?.toStringAsFixed(0) ?? 'N/A'} min',
+                              Icons.fitness_center_rounded,
+                              const Color(0xFF8B5CF6),
+                              homeController.exerciseData.value,
+                              homeController.getReferenceRange('Exercise'),
+                              homeController,
+                              screenWidth,
+                              screenHeight,
+                            ),
+
+                          // Diet and Weight mini-cards intentionally removed from HomeScreen
+                        ],
+                      );
+                    }),
+
+                    SizedBox(height: verticalSpacing),
+
+                    // Health Summary Report
+                    HomeWidgets.buildHealthSummaryReport(screenWidth, screenHeight),
+
                     SizedBox(height: verticalSpacing),
 
                     // Motivational Tip Card
@@ -144,9 +170,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // 🎨 Responsive Header
+  // Header (unchanged)
   Widget _buildHeader(double screenWidth, double screenHeight) {
-    final titleFontSize = (screenWidth * 0.07).clamp(24.0, 36.0);
+    final titleFontSize = (screenWidth * 0.06).clamp(22.0, 32.0);
     final subtitleFontSize = (screenWidth * 0.035).clamp(13.0, 16.0);
     final headerPadding = (screenWidth * 0.06).clamp(20.0, 32.0);
     final borderRadius = (screenWidth * 0.08).clamp(24.0, 40.0);
@@ -154,64 +180,154 @@ class _HomeScreenState extends State<HomeScreen> {
     final auth = Get.find<AuthController>();
 
     return Obx(() => Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primaryNavy, Color(0xFF2563EB)],
-        ),
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(borderRadius),
-          bottomRight: Radius.circular(borderRadius),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(headerPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Welcome, ${auth.fullName.value.isNotEmpty ? auth.fullName.value : (auth.username.value.isNotEmpty ? auth.username.value : '')}',
-              style: TextStyle(
-                fontSize: titleFontSize,
-                fontWeight: FontWeight.bold,
-                color: AppColors.white,
-              ),
+          width: double.infinity,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.primaryNavy, Color(0xFF2563EB)],
             ),
-            SizedBox(height: screenHeight * 0.01),
-            Text(
-              _formatDate(DateTime.now()),
-              style: TextStyle(
-                fontSize: subtitleFontSize,
-                color: AppColors.white.withOpacity(0.8),
-              ),
+            borderRadius: BorderRadius.only(
+              bottomLeft: Radius.circular(borderRadius),
+              bottomRight: Radius.circular(borderRadius),
             ),
-          ],
-        ),
-      ),
-    ));
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(headerPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Welcome, ${auth.fullName.value.isNotEmpty ? auth.fullName.value : (auth.username.value.isNotEmpty ? auth.username.value : 'User')}',
+                  style: TextStyle(
+                    fontSize: titleFontSize,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.white,
+                  ),
+                ),
+                SizedBox(height: screenHeight * 0.01),
+                Text(
+                  _formatDate(DateTime.now()),
+                  style: TextStyle(
+                    fontSize: subtitleFontSize,
+                    color: AppColors.white.withOpacity(0.8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ));
   }
 
   String _formatDate(DateTime d) {
     const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December'
     ];
     final wd = weekdays[d.weekday - 1];
     final month = months[d.month - 1];
     return '$wd, $month ${d.day}, ${d.year}';
   }
 
-  // 📊 Responsive Today's Summary Card
-  Widget _buildTodaySummaryCard(double screenWidth, double screenHeight) {
-    final cardPadding = (screenWidth * 0.05).clamp(16.0, 24.0);
-    final titleFontSize = (screenWidth * 0.045).clamp(16.0, 22.0);
-    final iconSize = (screenWidth * 0.05).clamp(18.0, 24.0);
+  // Show filter modal with time filter and metric selector
+  void _showFilterModal(double screenWidth, double screenHeight) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            left: screenWidth * 0.04,
+            right: screenWidth * 0.04,
+            top: screenHeight * 0.02,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Filter Diary Entries',
+                    style: TextStyle(
+                      fontSize: (screenWidth * 0.045).clamp(16.0, 20.0),
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primaryNavy,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: Icon(Icons.close, color: AppColors.mediumGrey),
+                  ),
+                ],
+              ),
+              SizedBox(height: screenHeight * 0.015),
+              HomeWidgets.buildTimeFilterBar(homeController, screenWidth, screenHeight),
+              SizedBox(height: screenHeight * 0.015),
+              HomeWidgets.buildMetricSelector(homeController, screenWidth, screenHeight),
+              SizedBox(height: screenHeight * 0.02),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryNavy,
+                    foregroundColor: AppColors.white,
+                    padding: EdgeInsets.symmetric(vertical: screenHeight * 0.02),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text(
+                    'Apply Filters',
+                    style: TextStyle(
+                      fontSize: (screenWidth * 0.04).clamp(14.0, 16.0),
+                      color: AppColors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(height: screenHeight * 0.02),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Simple mini card for metrics without clinical thresholds
+  Widget _buildSimpleMiniCard(
+    String title,
+    String value,
+    IconData icon,
+    Color accentColor,
+    List<double> graphData,
+    double screenWidth,
+    double screenHeight,
+  ) {
+    final cardPadding = (screenWidth * 0.04).clamp(12.0, 20.0);
+    final valueFontSize = (screenWidth * 0.045).clamp(16.0, 22.0);
+    final titleFontSize = (screenWidth * 0.038).clamp(14.0, 18.0);
+    final iconSize = (screenWidth * 0.06).clamp(22.0, 28.0);
+    final graphHeight = (screenHeight * 0.08).clamp(50.0, 80.0);
 
     return Container(
-      width: double.infinity,
+      margin: EdgeInsets.only(bottom: screenHeight * 0.02),
       padding: EdgeInsets.all(cardPadding),
       decoration: BoxDecoration(
         color: AppColors.white,
@@ -228,271 +344,45 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: EdgeInsets.all(screenWidth * 0.02),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySkyBlue.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.calendar_today_rounded,
-                  color: AppColors.primaryNavy,
-                  size: iconSize,
-                ),
-              ),
-              SizedBox(width: screenWidth * 0.03),
-              Text(
-                "Today's Summary",
-                style: TextStyle(
-                  fontSize: titleFontSize,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryNavy,
-                ),
+              Row(
+                children: [
+                  Container(
+                    padding: EdgeInsets.all(screenWidth * 0.025),
+                    decoration: BoxDecoration(
+                      color: accentColor.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, color: accentColor, size: iconSize),
+                  ),
+                  SizedBox(width: screenWidth * 0.03),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: titleFontSize,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      Text(
+                        value,
+                        style: TextStyle(
+                          fontSize: valueFontSize,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),
           SizedBox(height: screenHeight * 0.02),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _buildSummaryItem('Entries', '5', Icons.edit_note_rounded, screenWidth, screenHeight),
-              _buildSummaryDivider(screenHeight),
-              _buildSummaryItem('Avg Glucose', '5.6', Icons.water_drop_outlined, screenWidth, screenHeight),
-              _buildSummaryDivider(screenHeight),
-              _buildSummaryItem('Calories', '1,850', Icons.restaurant_outlined, screenWidth, screenHeight),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 📈 Responsive Summary Item
-  Widget _buildSummaryItem(String label, String value, IconData icon, double screenWidth, double screenHeight) {
-    final iconSize = (screenWidth * 0.06).clamp(20.0, 28.0);
-    final valueFontSize = (screenWidth * 0.045).clamp(16.0, 22.0);
-    final labelFontSize = (screenWidth * 0.03).clamp(11.0, 14.0);
-
-    return Expanded(
-      child: Column(
-        children: [
-          Icon(icon, color: AppColors.primaryNavy, size: iconSize),
-          SizedBox(height: screenHeight * 0.01),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: valueFontSize,
-              fontWeight: FontWeight.bold,
-              color: AppColors.primaryNavy,
-            ),
-          ),
-          SizedBox(height: screenHeight * 0.005),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: labelFontSize,
-              color: AppColors.mediumGrey,
-            ),
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 📏 Responsive Divider
-  Widget _buildSummaryDivider(double screenHeight) {
-    return Container(
-      height: (screenHeight * 0.05).clamp(30.0, 50.0),
-      width: 1,
-      color: AppColors.lightGrey,
-    );
-  }
-
-  // 📝 Responsive Latest Entry Card
-  Widget _buildLatestEntryCard(double screenWidth, double screenHeight) {
-    final cardPadding = (screenWidth * 0.05).clamp(16.0, 24.0);
-    final titleFontSize = (screenWidth * 0.04).clamp(14.0, 18.0);
-    final valueFontSize = (screenWidth * 0.05).clamp(18.0, 24.0);
-    final labelFontSize = (screenWidth * 0.035).clamp(13.0, 16.0);
-    final iconSize = (screenWidth * 0.06).clamp(22.0, 28.0);
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(cardPadding),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.lightBlue, AppColors.white],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.softSkyBlue, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Latest Entry',
-                style: TextStyle(
-                  fontSize: titleFontSize,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryNavy,
-                ),
-              ),
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: screenWidth * 0.03,
-                  vertical: screenHeight * 0.008,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  'Normal',
-                  style: TextStyle(
-                    fontSize: (screenWidth * 0.03).clamp(11.0, 14.0),
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.success,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: screenHeight * 0.02),
-          Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(screenWidth * 0.03),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.water_drop_rounded,
-                  color: AppColors.warning,
-                  size: iconSize,
-                ),
-              ),
-              SizedBox(width: screenWidth * 0.03),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Blood Glucose',
-                      style: TextStyle(
-                        fontSize: labelFontSize,
-                        color: AppColors.mediumGrey,
-                      ),
-                    ),
-                    SizedBox(height: screenHeight * 0.005),
-                    Text(
-                      '5.8 mmol/L',
-                      style: TextStyle(
-                        fontSize: valueFontSize,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primaryNavy,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                '2 hours ago',
-                style: TextStyle(
-                  fontSize: (screenWidth * 0.03).clamp(11.0, 14.0),
-                  color: AppColors.mediumGrey,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 💳 Responsive Mini Card with Graph
-  Widget _buildMiniCard(
-      String title,
-      String value,
-      IconData icon,
-      Color accentColor,
-      double progress,
-      double screenWidth,
-      double screenHeight,
-      ) {
-    final cardPadding = (screenWidth * 0.04).clamp(12.0, 20.0);
-    final valueFontSize = (screenWidth * 0.045).clamp(16.0, 22.0);
-    final titleFontSize = (screenWidth * 0.032).clamp(12.0, 15.0);
-    final iconSize = (screenWidth * 0.05).clamp(18.0, 24.0);
-    final graphHeight = (screenHeight * 0.05).clamp(30.0, 50.0);
-
-    // Generate sample data for mini graph
-    final List<double> graphData = _generateGraphData(title);
-
-    return Container(
-      padding: EdgeInsets.all(cardPadding),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.darkGrey.withOpacity(0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: EdgeInsets.all(screenWidth * 0.02),
-                decoration: BoxDecoration(
-                  color: accentColor.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: accentColor, size: iconSize),
-              ),
-              Flexible(
-                child: Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: valueFontSize,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryNavy,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: screenHeight * 0.01),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: titleFontSize,
-              color: AppColors.mediumGrey,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          SizedBox(height: screenHeight * 0.01),
-          // Mini Line Graph - Responsive height
           SizedBox(
             height: graphHeight,
             child: CustomPaint(
@@ -508,7 +398,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // 💡 Responsive Motivational Tip Card
+  // Motivational Tip Card (unchanged)
   Widget _buildMotivationalTipCard(double screenWidth, double screenHeight) {
     final cardPadding = (screenWidth * 0.05).clamp(16.0, 24.0);
     final iconSize = (screenWidth * 0.07).clamp(24.0, 32.0);
@@ -572,30 +462,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-
-  // 📊 Generate sample graph data
-  List<double> _generateGraphData(String title) {
-    // Generate different patterns for different health metrics
-    switch (title) {
-      case 'Blood Glucose':
-        return [0.6, 0.7, 0.5, 0.8, 0.7, 0.6, 0.7];
-      case 'Blood Pressure':
-        return [0.5, 0.6, 0.6, 0.5, 0.6, 0.7, 0.6];
-      case 'Exercise':
-        return [0.3, 0.5, 0.4, 0.6, 0.5, 0.7, 0.5];
-      case 'Steps':
-        return [0.7, 0.8, 0.6, 0.9, 0.85, 0.75, 0.84];
-      case 'Diet':
-        return [0.6, 0.7, 0.8, 0.7, 0.75, 0.8, 0.75];
-      case 'Weight':
-        return [0.7, 0.68, 0.66, 0.65, 0.64, 0.65, 0.65];
-      default:
-        return [0.5, 0.6, 0.7, 0.6, 0.8, 0.7, 0.6];
-    }
-  }
 }
 
-// 🎨 Custom Painter for Mini Line Graph (No changes needed - already responsive)
+// Mini Graph Painter (unchanged for simple metrics)
 class MiniGraphPainter extends CustomPainter {
   final List<double> data;
   final Color color;
@@ -621,15 +490,21 @@ class MiniGraphPainter extends CustomPainter {
     final linePath = Path();
     final width = size.width;
     final height = size.height;
-    final stepX = width / (data.length - 1);
+    final stepX = data.length > 1 ? width / (data.length - 1) : width;
 
-    // Start from bottom left
+    // Normalize data to 0..1 range for safe drawing
+    final minVal = data.reduce((a, b) => a < b ? a : b);
+    final maxVal = data.reduce((a, b) => a > b ? a : b);
+    final range = (maxVal - minVal) == 0 ? 1.0 : (maxVal - minVal);
+
     path.moveTo(0, height);
-    linePath.moveTo(0, height - (data[0] * height));
+    final firstNorm = (data[0] - minVal) / range;
+    linePath.moveTo(0, height - (firstNorm * height));
 
     for (int i = 0; i < data.length; i++) {
       final x = i * stepX;
-      final y = height - (data[i] * height);
+      final norm = (data[i] - minVal) / range;
+      final y = height - (norm * height);
 
       if (i == 0) {
         path.lineTo(x, y);
@@ -639,24 +514,20 @@ class MiniGraphPainter extends CustomPainter {
       }
     }
 
-    // Complete the fill path
     path.lineTo(width, height);
     path.close();
 
-    // Draw filled area
     canvas.drawPath(path, paint);
-
-    // Draw line on top
     canvas.drawPath(linePath, linePaint);
 
-    // Draw dots at data points
     final dotPaint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
 
     for (int i = 0; i < data.length; i++) {
       final x = i * stepX;
-      final y = height - (data[i] * height);
+      final norm = (data[i] - minVal) / range;
+      final y = height - (norm * height);
       canvas.drawCircle(Offset(x, y), 3, dotPaint);
     }
   }
